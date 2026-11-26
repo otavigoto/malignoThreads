@@ -1,4 +1,4 @@
-package Servidores;
+
 public class ThreadJuntadora extends Thread {
     private byte[] pedacoA;
     private byte[] pedacoB;

@@ -1,5 +1,3 @@
-package Servidores;
 
-public class PedidoDeResultado extends Comunicado
-{
+public class PedidoDeResultado extends Comunicado {
 }

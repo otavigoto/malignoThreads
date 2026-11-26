@@ -1,3 +1,3 @@
-package Servidores;
-public class ComunicadoDeDesligamento extends Comunicado
-{}
+
+public class ComunicadoDeDesligamento extends Comunicado {
+}

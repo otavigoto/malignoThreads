@@ -1,5 +1,5 @@
-package Servidores;
-import java.io.*;
 
-public class Comunicado implements Serializable
-{}
+import java.io.Serializable;
+
+public class Comunicado implements Serializable {
+}

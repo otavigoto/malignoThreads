@@ -1,19 +1,15 @@
-package Servidores;
 
-public class Resultado extends Comunicado
-{
+public class Resultado extends Comunicado {
     private byte[] vetorResultante;
 
-    public Resultado(byte[] vetorResultante) throws Exception
-    {
+    public Resultado(byte[] vetorResultante) throws Exception {
         if (vetorResultante == null)
             throw new Exception("Vetor resultante ausente");
 
         this.vetorResultante = vetorResultante;
     }
 
-    public byte[] getVetorResultante()
-    {
+    public byte[] getVetorResultante() {
         return this.vetorResultante;
     }
 }

@@ -1,5 +1,4 @@
-public class MaiorVetorAproximado
-{
+public class MaiorVetorAproximado {
     public static void main(String[] args)
     {
         System.out.println("Estimando o maior tamanho possível de vetor em Java...");
@@ -17,10 +16,10 @@ public class MaiorVetorAproximado
                 vetor = null;
                 System.gc();
 
-                if (tamanho > Integer.MAX_VALUE / 3 * 2) break;
+                if (tamanho > Integer.MAX_VALUE / 3  2) break;
 
                 tamanho /= 2;
-                tamanho *= 3;
+                tamanho = 3;
 
                 System.out.printf("Alocado com sucesso: %,d elementos%n", ultimoBemSucedido);
             } catch (OutOfMemoryError e){
@@ -33,7 +32,7 @@ public class MaiorVetorAproximado
         System.out.println("\nMaior vetor que coube (aproximadamente):"
                 + String.format("%,d", ultimoBemSucedido));
         System.out.printf("Memória estimada: %.2fMB%n",
-                ultimoBemSucedido * 1.0 / (1024 * 1024));
+                ultimoBemSucedido  1.0 / (1024  1024));
         System.out.printf("Tempo total: %.2f segundos%n", (fim-inicio) / 1000.0);
 
     }

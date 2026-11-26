@@ -1,4 +1,4 @@
-package Servidores;
+
 public class Ordenadora extends Thread {
 
     private byte[] vetor;
