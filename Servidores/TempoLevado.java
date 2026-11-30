@@ -2,7 +2,6 @@ package Servidores;
 
 public class TempoLevado extends Comunicado
 {
-    private static final long serialVersionUID = 1L;
     private long tempo;
 
     public TempoLevado(long tempo) throws Exception
