@@ -2,36 +2,27 @@ import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
 import java.net.Socket;
 
-public class ConversaComTrabalhador extends Thread {
-    public enum Tarefa {
-        CALIBRAR,
-        ORDENAR,
-        MERGE_E_DISPENSAR_DOADOR,
-        COLETAR_RESULTADO_E_SAIR,
-        SAIR
-    }
-
-    private final String host;
-    private final int porta;
+public class ConversaComTrabalhador implements Runnable {
+    private String host;
+    private int porta;
     private Parceiro trabalhador;
 
     private double peso;
-    private Tarefa tarefaAtual;
-    private byte[] vetorEntrada;
-    private byte[] vetorSaida;
-    private ConversaComTrabalhador parceiroDoador;
+    private int operacao; // 1: calibrar, 2: ordenar, 3: merge, 4: coletar
+    private byte[] vetor;
+    private ConversaComTrabalhador doador;
 
     private long tempoServidorMs;
     private long tempoRedeETarefaMs;
     private boolean deuCerto;
 
-    public ConversaComTrabalhador(String host, int porta, double pesoInicial) throws Exception {
+    public ConversaComTrabalhador(String host, int porta, double peso) throws Exception {
         if (host == null || host.isEmpty())
             throw new Exception("Host ausente");
 
         this.host = host;
         this.porta = porta;
-        this.peso = pesoInicial;
+        this.peso = peso;
     }
 
     public void conectar() throws Exception {
@@ -43,127 +34,77 @@ public class ConversaComTrabalhador extends Thread {
         this.trabalhador = new Parceiro(conexao, receptor, transmissor);
     }
 
-    public Thread prepararCalibragem(byte[] vetorTeste) {
-        this.tarefaAtual = Tarefa.CALIBRAR;
-        this.vetorEntrada = vetorTeste;
+    private Thread preparar(int operacao, byte[] vetor, ConversaComTrabalhador doador) {
+        this.operacao = operacao;
+        this.vetor = vetor;
+        this.doador = doador;
         this.deuCerto = false;
         return new Thread(this);
+    }
+
+    public Thread prepararCalibragem(byte[] vetorTeste) {
+        return preparar(1, vetorTeste, null);
     }
 
     public Thread prepararOrdenacao(byte[] fatia) {
-        this.tarefaAtual = Tarefa.ORDENAR;
-        this.vetorEntrada = fatia;
-        this.deuCerto = false;
-        return new Thread(this);
+        return preparar(2, fatia, null);
     }
 
-    /**
-     * Pede o vetor ordenado do servidor 'doador', encerra o 'doador' com
-     * PedidoParaSair
-     * e envia esse bloco para este servidor ('receptor') executar PedidoDeMerge.
-     */
     public Thread prepararMergeComDoador(ConversaComTrabalhador doador) {
-        this.tarefaAtual = Tarefa.MERGE_E_DISPENSAR_DOADOR;
-        this.parceiroDoador = doador;
-        this.deuCerto = false;
-        return new Thread(this);
+        return preparar(3, null, doador);
     }
 
     public Thread prepararColetaFinal() {
-        this.tarefaAtual = Tarefa.COLETAR_RESULTADO_E_SAIR;
-        this.vetorSaida = null;
-        this.deuCerto = false;
-        return new Thread(this);
+        return preparar(4, null, null);
     }
 
-    public Thread prepararSaida() {
-        this.tarefaAtual = Tarefa.SAIR;
-        this.deuCerto = false;
-        return new Thread(this);
-    }
-
-    @Override
     public void run() {
         long inicio = System.currentTimeMillis();
         try {
-            switch (this.tarefaAtual) {
-                case CALIBRAR: {
-                    this.trabalhador.receba(new PedidoDeCalibragem(this.vetorEntrada));
-                    Comunicado resp = this.trabalhador.envie();
+            if (this.operacao == 1) // Calibrar
+            {
+                this.trabalhador.receba(new PedidoDeCalibragem(this.vetor));
+                this.vetor = null;
 
-                    if (resp instanceof TempoLevado) {
-                        this.tempoServidorMs = ((TempoLevado) resp).getTempo();
-                        this.deuCerto = true;
-                    } else if (resp instanceof ComunicadoDeDesligamento) {
-                        System.err.println("[AVISO] Servidor " + getEndereco() + " foi desativado.");
-                    }
-                    this.vetorEntrada = null;
-                    break;
-                }
-
-                case ORDENAR: {
-                    this.trabalhador.receba(new PedidoDeOrdenacao(this.vetorEntrada));
-                    this.vetorEntrada = null; // libera a fatia no cliente enquanto o servidor ordena
-
-                    Comunicado resp = this.trabalhador.envie();
-                    if (resp instanceof OrdenacaoPronta) {
-                        this.deuCerto = true;
-                    } else if (resp instanceof ComunicadoDeDesligamento) {
-                        System.err.println("[AVISO] Servidor " + getEndereco() + " foi desativado.");
-                    }
-                    break;
-                }
-
-                case MERGE_E_DISPENSAR_DOADOR: {
-                    // 1. Busca o bloco já ordenado no servidor doador
-                    this.parceiroDoador.trabalhador.receba(new PedidoDeResultado());
-                    Comunicado respDoador = this.parceiroDoador.trabalhador.envie();
-
-                    if (!(respDoador instanceof Resultado)) {
-                        System.err.println("[ERRO] Resposta inesperada do doador " + this.parceiroDoador.getEndereco());
-                        break;
-                    }
-
-                    byte[] blocoDoador = ((Resultado) respDoador).getVetorResultante();
-
-                    // 2. Libera o servidor doador imediatamente (ele já cumpriu sua parte)
-                    this.parceiroDoador.encerrarConexao();
-
-                    // 3. Envia o bloco ao servidor receptor para intercalar com o vetorEmMemoria
-                    // dele
-                    this.trabalhador.receba(new PedidoDeMerge(blocoDoador));
-                    blocoDoador = null;
-
-                    Comunicado respReceptor = this.trabalhador.envie();
-                    if (respReceptor instanceof MergePronto) {
-                        this.deuCerto = true;
-                    }
-                    this.parceiroDoador = null;
-                    break;
-                }
-
-                case COLETAR_RESULTADO_E_SAIR: {
-                    this.trabalhador.receba(new PedidoDeResultado());
-                    Comunicado resp = this.trabalhador.envie();
-
-                    if (resp instanceof Resultado) {
-                        this.vetorSaida = ((Resultado) resp).getVetorResultante();
-                        this.deuCerto = true;
-                    }
-
-                    encerrarConexao();
-                    break;
-                }
-
-                case SAIR: {
-                    encerrarConexao();
+                Comunicado resp = this.trabalhador.envie();
+                if (resp instanceof TempoLevado) {
+                    this.tempoServidorMs = ((TempoLevado) resp).getTempo();
                     this.deuCerto = true;
-                    break;
                 }
+            } else if (this.operacao == 2) // Ordenar
+            {
+                this.trabalhador.receba(new PedidoDeOrdenacao(this.vetor));
+                this.vetor = null;
+
+                if (this.trabalhador.envie() instanceof OrdenacaoPronta)
+                    this.deuCerto = true;
+            } else if (this.operacao == 3) // Merge com doador
+            {
+                this.doador.trabalhador.receba(new PedidoDeResultado());
+                Comunicado respDoador = this.doador.trabalhador.envie();
+
+                if (respDoador instanceof Resultado) {
+                    byte[] blocoDoador = ((Resultado) respDoador).getVetorResultante();
+                    this.doador.encerrarConexao();
+
+                    this.trabalhador.receba(new PedidoDeMerge(blocoDoador));
+                    if (this.trabalhador.envie() instanceof MergePronto)
+                        this.deuCerto = true;
+                }
+                this.doador = null;
+            } else if (this.operacao == 4) // Coletar resultado final
+            {
+                this.trabalhador.receba(new PedidoDeResultado());
+                Comunicado resp = this.trabalhador.envie();
+
+                if (resp instanceof Resultado) {
+                    this.vetor = ((Resultado) resp).getVetorResultante();
+                    this.deuCerto = true;
+                }
+                encerrarConexao();
             }
         } catch (Exception erro) {
-            System.err.println(
-                    "[ERRO] Falha na tarefa " + this.tarefaAtual + " com " + getEndereco() + ": " + erro.getMessage());
+            System.err.println("Falha com " + getEndereco() + ": " + erro.getMessage());
             this.deuCerto = false;
         } finally {
             this.tempoRedeETarefaMs = System.currentTimeMillis() - inicio;
@@ -175,7 +116,7 @@ public class ConversaComTrabalhador extends Thread {
             try {
                 this.trabalhador.receba(new PedidoParaSair());
                 this.trabalhador.adeus();
-            } catch (Exception ignored) {
+            } catch (Exception erro) {
             }
             this.trabalhador = null;
         }
@@ -194,7 +135,7 @@ public class ConversaComTrabalhador extends Thread {
     }
 
     public byte[] getVetorSaida() {
-        return this.vetorSaida;
+        return this.vetor;
     }
 
     public long getTempoServidorMs() {

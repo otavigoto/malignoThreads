@@ -1,429 +1,283 @@
-import java.util.*;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Random;
+import java.util.Scanner;
 
 public class Coordenador {
-  private static final int TAMANHO_PADRAO = 500_000_000;
-  private static final int TAMANHO_CALIBRAGEM = 5_000_000;
-
   public static void main(String[] args) {
-    List<ConversaComTrabalhador> trabalhadores;
-    boolean pesosDefinidosEstaticamente;
+    ArrayList<ConversaComTrabalhador> conversas = new ArrayList<>();
+    boolean calibrado = false;
+    double somaPesos = 0;
 
     try {
-      ResultadoParseArgs parsed = interpretarArgumentos(args);
-      trabalhadores = parsed.trabalhadores;
-      pesosDefinidosEstaticamente = parsed.modoEstatico;
-    } catch (Exception e) {
-      System.err.println("Argumentos inválidos: " + e.getMessage());
-      System.err.println("Formas aceitas:");
-      System.err.println("  java Coordenador host1:porta1 host2:porta2 ...");
-      System.err.println("  java Coordenador host1:porta1:pct1 host2:porta2:pct2 ...");
-      System.err.println("  java Coordenador <IP1> <PORTA1> <IP2> <PORTA2> ...");
-      System.err.println("  java Coordenador <IP1> <PORTA1> <PCT1> <IP2> <PORTA2> <PCT2> ...");
+      if (args.length < 1)
+        throw new Exception();
+
+      if (args[0].contains(":")) {
+        for (String arg : args) {
+          String[] partes = arg.split(":");
+          double peso = (partes.length == 3) ? Double.parseDouble(partes[2]) : 1.0;
+          if (partes.length < 2 || partes.length > 3 || peso <= 0)
+            throw new Exception();
+
+          calibrado = (partes.length == 3);
+          somaPesos += peso;
+          conversas.add(new ConversaComTrabalhador(partes[0], Integer.parseInt(partes[1]), peso));
+        }
+      } else {
+        calibrado = (args.length % 3 == 0) && (args.length % 2 != 0 || !args[3].matches("\\d+"));
+        int passo = calibrado ? 3 : 2;
+        if (args.length % passo != 0)
+          throw new Exception();
+
+        for (int i = 0; i < args.length; i += passo) {
+          double peso = calibrado ? Double.parseDouble(args[i + 2]) : 1.0;
+          if (peso <= 0)
+            throw new Exception();
+
+          somaPesos += peso;
+          conversas.add(new ConversaComTrabalhador(args[i], Integer.parseInt(args[i + 1]), peso));
+        }
+      }
+
+      for (ConversaComTrabalhador c : conversas)
+        c.setPeso(c.getPeso() / somaPesos);
+    } catch (Exception erro) {
+      System.err.println("Uso esperado: java Coordenador host:porta[:peso] [host:porta[:peso] ...]");
+      System.err.println("Exemplo:      java Coordenador 127.0.0.1:3000 127.0.0.1:3001\n");
       return;
     }
 
     Scanner sc = new Scanner(System.in);
 
-    // 1. Pergunta tamanho e modo de preenchimento (Item 1a e Item 2 da atividade)
-    System.out.println("=== CLIENTE COORDENADOR - ORDENAÇÃO DISTRIBUÍDA ===");
-    System.out.println("Escolha o tamanho do vetor (se <= 0, será usado o padrão de " + TAMANHO_PADRAO + "):");
-    int tamanho = sc.nextInt();
-    if (tamanho <= 0) {
-      tamanho = TAMANHO_PADRAO;
-    }
+    System.out.println("Tamanho do vetor (<= 0 para 500.000.000):");
+    int n = sc.nextInt();
+    if (n <= 0)
+      n = 500_000_000;
 
-    System.out.println("Quer gerar números aleatórios (1) ou digitar manualmente (2)?");
-    int resp = sc.nextInt();
-    if (resp != 1 && resp != 2) {
-      System.out.println("Resposta inválida! Finalizando...");
+    System.out.println("Gerar aleatoriamente (1) ou digitar manualmente (2)?");
+    int opcaoPreenchimento = sc.nextInt();
+    if (opcaoPreenchimento != 1 && opcaoPreenchimento != 2) {
+      System.err.println("Opcao invalida!");
       sc.close();
       return;
     }
 
-    // 2. Solicita conexão com os servidores informados em args
-    System.out.println("\nConectando aos " + trabalhadores.size() + " servidores...");
-    for (ConversaComTrabalhador t : trabalhadores) {
+    for (ConversaComTrabalhador c : conversas) {
       try {
-        t.conectar();
-        System.out.printf(" -> Conectado em %s (Peso atual: %.2f%%)%n",
-            t.getEndereco(), t.getPeso() * 100.0);
-      } catch (Exception e) {
-        System.err.println("Falha ao conectar em " + t.getEndereco() + ": " + e.getMessage());
-        encerrarTodos(trabalhadores);
+        c.conectar();
+        System.out.println("Conectado em " + c.getEndereco());
+      } catch (Exception erro) {
+        System.err.println("Falha ao conectar em " + c.getEndereco());
+        for (ConversaComTrabalhador ativo : conversas)
+          ativo.encerrarConexao();
         sc.close();
         return;
       }
     }
 
-    // 3. Menu de calibragem / início da ordenação distribuída
-    boolean calibrado = pesosDefinidosEstaticamente;
-    while (true) {
-      System.out.println("\n--- MENU DO COORDENADOR ---");
-      System.out.println("1 - Calibrar máquinas (Calibragem Dinâmica)");
-      System.out.println("2 - Iniciar Ordenação e Merge Distribuído");
-      System.out.println("0 - Cancelar e encerrar servidores");
-      System.out.print("> ");
-      int opcao = sc.nextInt();
+    int opcao = -1;
+    while (opcao != 2) {
+      System.out.println("\n1 - Calibrar maquinas");
+      System.out.println("2 - Iniciar ordenacao");
+      System.out.println("0 - Sair");
+      opcao = sc.nextInt();
 
-      if (opcao == 1) {
-        if (!calibrarMaquinas(trabalhadores, tamanho)) {
-          encerrarTodos(trabalhadores);
-          sc.close();
-          return;
+      if (opcao == 0) {
+        for (ConversaComTrabalhador c : conversas)
+          c.encerrarConexao();
+        sc.close();
+        return;
+      } else if (opcao == 1) {
+        byte[] vetorTeste = new byte[Math.min(5_000_000, Math.max(1000, n))];
+        new Random().nextBytes(vetorTeste);
+
+        ArrayList<Thread> threadsCalib = new ArrayList<>();
+        for (ConversaComTrabalhador c : conversas) {
+          Thread t = c.prepararCalibragem(vetorTeste);
+          threadsCalib.add(t);
+          t.start();
+        }
+
+        double somaVel = 0;
+        for (int i = 0; i < conversas.size(); i++) {
+          try {
+            threadsCalib.get(i).join();
+          } catch (InterruptedException erro) {
+          }
+
+          ConversaComTrabalhador c = conversas.get(i);
+          if (!c.deuCerto()) {
+            System.err.println("Falha na calibragem de " + c.getEndereco());
+            for (ConversaComTrabalhador ativo : conversas)
+              ativo.encerrarConexao();
+            sc.close();
+            return;
+          }
+          somaVel += 1.0 / Math.max(1L, c.getTempoServidorMs());
+          System.out.println(c.getEndereco() + " -> " + c.getTempoServidorMs() + " ms");
+        }
+
+        for (ConversaComTrabalhador c : conversas) {
+          double vel = 1.0 / Math.max(1L, c.getTempoServidorMs());
+          c.setPeso(vel / somaVel);
+          System.out.printf("%s -> peso: %.2f%%%n", c.getEndereco(), c.getPeso() * 100);
         }
         calibrado = true;
-      } else if (opcao == 2) {
-        if (!calibrado && trabalhadores.size() > 1) {
-          System.out.println("[AVISO] Máquinas não calibradas. Dividindo o vetor em partes iguais.");
-        }
-        executarPipelineDistribuido(sc, trabalhadores, tamanho, resp);
-        break;
-      } else if (opcao == 0) {
-        System.out.println("Encerrando servidores...");
-        encerrarTodos(trabalhadores);
-        break;
-      } else {
-        System.out.println("Opção inválida!");
+      } else if (opcao != 2) {
+        System.out.println("Opcao invalida!");
       }
     }
 
-    sc.close();
-  }
+    if (!calibrado && conversas.size() > 1)
+      System.out.println("Aviso: maquinas nao calibradas, dividindo igualmente.");
 
-  private static boolean calibrarMaquinas(List<ConversaComTrabalhador> trabalhadores, int tamanhoVetorPrincipal) {
-    int tamanhoTeste = Math.min(TAMANHO_CALIBRAGEM, Math.max(1000, tamanhoVetorPrincipal));
-    System.out.printf("\n[CALIBRAGEM] Gerando vetor de teste com %,d elementos...%n", tamanhoTeste);
-
-    byte[] vetorTeste = new byte[tamanhoTeste];
-    new Random().nextBytes(vetorTeste);
-
-    List<Thread> threads = new ArrayList<>();
-    for (ConversaComTrabalhador t : trabalhadores) {
-      Thread th = t.prepararCalibragem(vetorTeste);
-      threads.add(th);
-      th.start();
-    }
-
-    double somaVelocidades = 0.0;
-    double[] velocidades = new double[trabalhadores.size()];
-
-    for (int i = 0; i < trabalhadores.size(); i++) {
-      try {
-        threads.get(i).join();
-      } catch (InterruptedException ignored) {
-      }
-
-      ConversaComTrabalhador t = trabalhadores.get(i);
-      if (!t.deuCerto()) {
-        System.err.println("[ERRO] Falha durante calibragem em " + t.getEndereco());
-        return false;
-      }
-
-      long tempoMs = Math.max(1L, t.getTempoServidorMs());
-      velocidades[i] = 1.0 / tempoMs;
-      somaVelocidades += velocidades[i];
-
-      System.out.printf(" -> %s ordenou o teste em %d ms (Total c/ rede: %d ms)%n",
-          t.getEndereco(), t.getTempoServidorMs(), t.getTempoRedeETarefaMs());
-    }
-
-    System.out.println("[CALIBRAGEM] Pesos proporcionais calculados:");
-    for (int i = 0; i < trabalhadores.size(); i++) {
-      double novoPeso = velocidades[i] / somaVelocidades;
-      trabalhadores.get(i).setPeso(novoPeso);
-      System.out.printf(" -> %s: %.2f%%%n", trabalhadores.get(i).getEndereco(), novoPeso * 100.0);
-    }
-
-    return true;
-  }
-
-  private static void executarPipelineDistribuido(Scanner sc, List<ConversaComTrabalhador> trabalhadores, int tamanho,
-      int tipoPreenchimento) {
     long inicioTotal = System.currentTimeMillis();
 
-    // Etapa 1: Geração do vetor no Cliente
-    long inicioGeracao = System.currentTimeMillis();
-    byte[] vetorInicial = new byte[tamanho];
-
-    if (tipoPreenchimento == 2) {
-      for (int i = 0; i < tamanho; i++) {
-        System.out.println("Escolha um número [" + i + "]:");
+    // 1. Geracao do vetor
+    long inicioEtapa = System.currentTimeMillis();
+    byte[] vetorInicial = new byte[n];
+    if (opcaoPreenchimento == 2) {
+      for (int i = 0; i < n; i++) {
+        System.out.println("Digite o numero [" + i + "]:");
         vetorInicial[i] = sc.nextByte();
       }
     } else {
       Random rand = new Random();
-      for (int i = 0; i < tamanho; i++) {
+      for (int i = 0; i < n; i++)
         vetorInicial[i] = (byte) rand.nextInt(128);
-      }
-      System.out.println("\nNúmeros adicionados aleatoriamente.");
     }
-    long fimGeracao = System.currentTimeMillis();
-    System.out.printf("[LOG - GERAÇÃO] Vetor de %,d elementos criado em %d ms.%n",
-        tamanho, (fimGeracao - inicioGeracao));
+    sc.close();
+    long tempoGeracao = System.currentTimeMillis() - inicioEtapa;
+    System.out.println("Vetor gerado em " + tempoGeracao + " ms.");
 
-    // Etapa 2: Particionamento proporcional e envio para ordenação inicial paralela
-    long inicioOrdenacao = System.currentTimeMillis();
-    int qtdMaquinas = trabalhadores.size();
-    int inicioFatia = 0;
-    List<Thread> threadsOrdenacao = new ArrayList<>();
+    // 2. Divisao proporcional e ordenacao inicial
+    inicioEtapa = System.currentTimeMillis();
+    int quantos = conversas.size();
+    int inicio = 0;
+    ArrayList<Thread> threads = new ArrayList<>();
 
-    System.out.println("\n[LOG - ORDENAÇÃO INICIAL] Distribuindo fatias proporcionais...");
-    for (int i = 0; i < qtdMaquinas; i++) {
-      ConversaComTrabalhador t = trabalhadores.get(i);
-      int qntEls;
+    for (int i = 0; i < quantos; i++) {
+      ConversaComTrabalhador c = conversas.get(i);
+      int qntEls = (i == quantos - 1) ? (n - inicio) : (int) Math.round(n * c.getPeso());
 
-      if (i == qtdMaquinas - 1) {
-        qntEls = tamanho - inicioFatia;
-      } else {
-        qntEls = (int) Math.round(tamanho * t.getPeso());
-        int restantesMinimos = (qtdMaquinas - 1) - i;
-        if (qntEls < 1 && tamanho >= qtdMaquinas)
+      if (i < quantos - 1) {
+        int minRestante = (quantos - 1) - i;
+        if (qntEls < 1 && n >= quantos)
           qntEls = 1;
-        if (inicioFatia + qntEls > tamanho - restantesMinimos)
-          qntEls = Math.max(0, (tamanho - restantesMinimos) - inicioFatia);
+        if (inicio + qntEls > n - minRestante)
+          qntEls = Math.max(0, (n - minRestante) - inicio);
       }
 
-      byte[] fatia = Arrays.copyOfRange(vetorInicial, inicioFatia, inicioFatia + qntEls);
-      inicioFatia += qntEls;
+      byte[] fatia = Arrays.copyOfRange(vetorInicial, inicio, inicio + qntEls);
+      inicio += qntEls;
 
-      System.out.printf(" -> Enviando %,d elementos (%.2f%%) para %s%n",
-          qntEls, (qntEls * 100.0 / tamanho), t.getEndereco());
-
-      Thread th = t.prepararOrdenacao(fatia);
-      threadsOrdenacao.add(th);
-      th.start();
+      System.out.println("Enviando " + qntEls + " elementos para " + c.getEndereco());
+      Thread t = c.prepararOrdenacao(fatia);
+      threads.add(t);
+      t.start();
     }
-
-    // Libera o vetor gigante não-ordenado da RAM do cliente
     vetorInicial = null;
-    System.gc();
 
-    for (int i = 0; i < qtdMaquinas; i++) {
+    for (int i = 0; i < quantos; i++) {
       try {
-        threadsOrdenacao.get(i).join();
-      } catch (InterruptedException ignored) {
+        threads.get(i).join();
+      } catch (InterruptedException erro) {
       }
 
-      ConversaComTrabalhador t = trabalhadores.get(i);
-      if (!t.deuCerto()) {
-        System.err.println("[ERRO FATAL] Servidor " + t.getEndereco() + " falhou na ordenação inicial.");
-        encerrarTodos(trabalhadores);
+      ConversaComTrabalhador c = conversas.get(i);
+      if (!c.deuCerto()) {
+        System.err.println("\nUm trabalhador falhou na ordenacao: " + c.getEndereco());
+        for (ConversaComTrabalhador ativo : conversas)
+          ativo.encerrarConexao();
         return;
       }
-      System.out.printf(" <- %s finalizou ordenação inicial (c/ rede: %d ms)%n",
-          t.getEndereco(), t.getTempoRedeETarefaMs());
+      System.out.println(c.getEndereco() + " ordenou em " + c.getTempoRedeETarefaMs() + " ms");
     }
-    long fimOrdenacao = System.currentTimeMillis();
-    System.out.printf("[LOG - ORDENAÇÃO INICIAL] Concluída em %d ms.%n", (fimOrdenacao - inicioOrdenacao));
+    long tempoOrdenacao = System.currentTimeMillis() - inicioEtapa;
 
-    // Etapa 3: Árvore de Redução de Merge Distribuído
-    long inicioMerges = System.currentTimeMillis();
-    List<ConversaComTrabalhador> ativos = new ArrayList<>(trabalhadores);
+    // 3. Arvore de merge distribuido
+    inicioEtapa = System.currentTimeMillis();
+    ArrayList<ConversaComTrabalhador> ativos = new ArrayList<>(conversas);
     int rodada = 1;
 
     while (ativos.size() > 1) {
-      long inicioRodada = System.currentTimeMillis();
       int pares = ativos.size() / 2;
+      ArrayList<ConversaComTrabalhador> proximos = new ArrayList<>();
+      threads.clear();
 
-      System.out.printf("\n[LOG - MERGE RODADA %d] Ativos: %d -> Reduzindo para %d%n",
-          rodada, ativos.size(), (ativos.size() + 1) / 2);
-
-      List<ConversaComTrabalhador> proximosAtivos = new ArrayList<>();
-      List<ConversaComTrabalhador> receptoresRodada = new ArrayList<>();
-      List<Thread> threadsRodada = new ArrayList<>();
-
+      System.out.println("\nRodada de merge " + rodada + " (" + ativos.size() + " ativos):");
       for (int i = 0; i < pares; i++) {
         ConversaComTrabalhador receptor = ativos.get(i * 2);
         ConversaComTrabalhador doador = ativos.get(i * 2 + 1);
+        System.out.println(receptor.getEndereco() + " <- merge com " + doador.getEndereco());
 
-        System.out.printf(" -> %s vai intercalar seu bloco com o de %s (doador será encerrado)%n",
-            receptor.getEndereco(), doador.getEndereco());
-
-        Thread th = receptor.prepararMergeComDoador(doador);
-        threadsRodada.add(th);
-        receptoresRodada.add(receptor);
-        proximosAtivos.add(receptor);
-        th.start();
+        proximos.add(receptor);
+        Thread t = receptor.prepararMergeComDoador(doador);
+        threads.add(t);
+        t.start();
       }
 
-      if (ativos.size() % 2 != 0) {
-        ConversaComTrabalhador sobrando = ativos.get(ativos.size() - 1);
-        System.out.println(" -> " + sobrando.getEndereco() + " avança direto para a próxima rodada.");
-        proximosAtivos.add(sobrando);
-      }
+      if (ativos.size() % 2 != 0)
+        proximos.add(ativos.get(ativos.size() - 1));
 
-      for (int i = 0; i < threadsRodada.size(); i++) {
+      for (int i = 0; i < pares; i++) {
         try {
-          threadsRodada.get(i).join();
-        } catch (InterruptedException ignored) {
+          threads.get(i).join();
+        } catch (InterruptedException erro) {
         }
 
-        ConversaComTrabalhador receptor = receptoresRodada.get(i);
+        ConversaComTrabalhador receptor = proximos.get(i);
         if (!receptor.deuCerto()) {
-          System.err.println("[ERRO FATAL] Falha no merge da rodada " + rodada + " em " + receptor.getEndereco());
-          encerrarTodos(proximosAtivos);
+          System.err.println("\nFalha no merge em " + receptor.getEndereco());
+          for (ConversaComTrabalhador ativo : proximos)
+            ativo.encerrarConexao();
           return;
         }
-        System.out.printf(" <- %s concluiu merge da rodada %d (%d ms)%n",
-            receptor.getEndereco(), rodada, receptor.getTempoRedeETarefaMs());
+        System.out.println(receptor.getEndereco() + " concluiu merge em " + receptor.getTempoRedeETarefaMs() + " ms");
       }
 
-      long fimRodada = System.currentTimeMillis();
-      System.out.printf("[LOG - MERGE RODADA %d] Concluída em %d ms.%n", rodada, (fimRodada - inicioRodada));
-
-      ativos = proximosAtivos;
+      ativos = proximos;
       rodada++;
     }
-    long fimMerges = System.currentTimeMillis();
+    long tempoMerge = System.currentTimeMillis() - inicioEtapa;
 
-    // Etapa 4: Coleta do vetor final consolidado no último servidor ativo e
-    // encerramento
-    long inicioColeta = System.currentTimeMillis();
-    ConversaComTrabalhador campeao = ativos.get(0);
-    System.out.println("\n[LOG - COLETA FINAL] Solicitando resultado final de " + campeao.getEndereco() + "...");
-
-    Thread thColeta = campeao.prepararColetaFinal();
-    thColeta.start();
+    // 4. Coleta do vetor final
+    inicioEtapa = System.currentTimeMillis();
+    ConversaComTrabalhador ultimo = ativos.get(0);
+    Thread tFinal = ultimo.prepararColetaFinal();
+    tFinal.start();
     try {
-      thColeta.join();
-    } catch (InterruptedException ignored) {
+      tFinal.join();
+    } catch (InterruptedException erro) {
     }
 
-    if (!campeao.deuCerto() || campeao.getVetorSaida() == null) {
-      System.err.println("[ERRO FATAL] Não foi possível obter o vetor final de " + campeao.getEndereco());
+    byte[] vetorFinal = ultimo.getVetorSaida();
+    if (!ultimo.deuCerto() || vetorFinal == null) {
+      System.err.println("\nFalha ao obter vetor final de " + ultimo.getEndereco());
       return;
     }
+    long tempoColeta = System.currentTimeMillis() - inicioEtapa;
 
-    byte[] vetorFinal = campeao.getVetorSaida();
-    long fimColeta = System.currentTimeMillis();
-    long fimTotal = System.currentTimeMillis();
-
-    // Etapa 5: Validação e métricas finais
-    System.out.println("\n=== RESUMO DA EXECUÇÃO DISTRIBUÍDA ===");
-    System.out.println("Tempo de geração do vetor:       " + (fimGeracao - inicioGeracao) + " ms");
-    System.out.println("Tempo de ordenação inicial:      " + (fimOrdenacao - inicioOrdenacao) + " ms");
-    System.out.println("Tempo das rodadas de merge:      " + (fimMerges - inicioMerges) + " ms");
-    System.out.println("Tempo de coleta final:           " + (fimColeta - inicioColeta) + " ms");
-    System.out.println("TEMPO TOTAL DE EXECUÇÃO:         " + (fimTotal - inicioTotal) + " ms");
-    System.out.println("Tamanho do vetor final:          " + vetorFinal.length + " elementos");
-    System.out.println("Vetor perfeitamente ordenado?    " + (estaOrdenado(vetorFinal) ? "SIM" : "NÃO"));
-
-    exibirAmostra(vetorFinal);
-  }
-
-  private static boolean estaOrdenado(byte[] v) {
-    for (int i = 0; i < v.length - 1; i++) {
-      if (v[i] > v[i + 1]) {
-        System.err.printf("Inconsistência no índice %d: %d > %d%n", i, v[i], v[i + 1]);
-        return false;
-      }
-    }
-    return true;
-  }
-
-  private static void exibirAmostra(byte[] v) {
-    int n = Math.min(10, v.length);
-    System.out.print("Primeiros " + n + " elementos: [");
-    for (int i = 0; i < n; i++) {
-      System.out.print(v[i] + (i < n - 1 ? ", " : ""));
-    }
-    System.out.println("]");
-
-    System.out.print("Últimos " + n + " elementos:   [");
-    for (int i = v.length - n; i < v.length; i++) {
-      System.out.print(v[i] + (i < v.length - 1 ? ", " : ""));
-    }
-    System.out.println("]");
-  }
-
-  private static void encerrarTodos(List<ConversaComTrabalhador> lista) {
-    for (ConversaComTrabalhador t : lista) {
-      t.encerrarConexao();
-    }
-  }
-
-  private static class ResultadoParseArgs {
-    List<ConversaComTrabalhador> trabalhadores;
-    boolean modoEstatico;
-
-    ResultadoParseArgs(List<ConversaComTrabalhador> trabalhadores, boolean modoEstatico) {
-      this.trabalhadores = trabalhadores;
-      this.modoEstatico = modoEstatico;
-    }
-  }
-
-  private static ResultadoParseArgs interpretarArgumentos(String[] args) throws Exception {
-    if (args.length < 1)
-      throw new Exception("Nenhum servidor informado.");
-
-    List<ConversaComTrabalhador> lista = new ArrayList<>();
-
-    // Formato 1: host:porta ou host:porta:percentual
-    if (args[0].contains(":")) {
-      boolean temPercentual = args[0].split(":").length == 3;
-      double[] pesos = new double[args.length];
-      double soma = 0;
-
-      for (int i = 0; i < args.length; i++) {
-        String[] partes = args[i].split(":");
-        if (temPercentual && partes.length != 3)
-          throw new Exception("Misture apenas formatos iguais (host:porta:percentual).");
-        if (!temPercentual && partes.length != 2)
-          throw new Exception("Formato esperado: host:porta");
-
-        pesos[i] = temPercentual ? Double.parseDouble(partes[2]) : 1.0;
-        if (pesos[i] <= 0)
-          throw new Exception("Peso deve ser positivo.");
-        soma += pesos[i];
-      }
-
-      for (int i = 0; i < args.length; i++) {
-        String[] partes = args[i].split(":");
-        lista.add(new ConversaComTrabalhador(partes[0], Integer.parseInt(partes[1]), pesos[i] / soma));
-      }
-      return new ResultadoParseArgs(lista, temPercentual);
-    }
-
-    // Formato 2 (do guia PDF): <IP> <PORTA> ou <IP> <PORTA> <PERCENTUAL>
-    boolean div2 = (args.length % 2 == 0);
-    boolean div3 = (args.length % 3 == 0);
-    if (!div2 && !div3)
-      throw new Exception("Quantidade de parâmetros inválida.");
-
-    boolean modoEstatico;
-    if (div2 && div3) {
-      try {
-        Integer.parseInt(args[3]);
-        modoEstatico = false; // args[3] é PORTA_2
-      } catch (NumberFormatException e) {
-        modoEstatico = true; // args[3] é IP_2
-      }
-    } else {
-      modoEstatico = div3;
-    }
-
-    if (modoEstatico) {
-      int qtd = args.length / 3;
-      double[] pesos = new double[qtd];
-      double soma = 0;
-
-      for (int i = 0; i < qtd; i++) {
-        pesos[i] = Double.parseDouble(args[i * 3 + 2]);
-        if (pesos[i] <= 0)
-          throw new Exception("Percentual deve ser positivo.");
-        soma += pesos[i];
-      }
-
-      for (int i = 0; i < qtd; i++) {
-        lista.add(new ConversaComTrabalhador(args[i * 3], Integer.parseInt(args[i * 3 + 1]), pesos[i] / soma));
-      }
-    } else {
-      int qtd = args.length / 2;
-      for (int i = 0; i < qtd; i++) {
-        lista.add(new ConversaComTrabalhador(args[i * 2], Integer.parseInt(args[i * 2 + 1]), 1.0 / qtd));
+    // 5. Conferencia e tempos
+    boolean ordenado = true;
+    for (int i = 0; i < vetorFinal.length - 1; i++) {
+      if (vetorFinal[i] > vetorFinal[i + 1]) {
+        ordenado = false;
+        break;
       }
     }
 
-    return new ResultadoParseArgs(lista, modoEstatico);
+    int amostra = Math.min(10, vetorFinal.length);
+    System.out.println("\nGeracao:   " + tempoGeracao + " ms");
+    System.out.println("Ordenacao: " + tempoOrdenacao + " ms");
+    System.out.println("Merge:     " + tempoMerge + " ms");
+    System.out.println("Coleta:    " + tempoColeta + " ms");
+    System.out.println("Total:     " + (System.currentTimeMillis() - inicioTotal) + " ms");
+    System.out.println("Tamanho:   " + vetorFinal.length);
+    System.out.println("Ordenado:  " + (ordenado ? "SIM" : "NAO"));
+    System.out.println("Primeiros: " + Arrays.toString(Arrays.copyOfRange(vetorFinal, 0, amostra)));
+    System.out.println("Ultimos:   "
+        + Arrays.toString(Arrays.copyOfRange(vetorFinal, vetorFinal.length - amostra, vetorFinal.length)));
   }
 }
