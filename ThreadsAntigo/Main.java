@@ -99,7 +99,7 @@ public class Main {
 
             try {
                 for (int i = 0; i < qntJuntadoras; i++) {
-                    juntadoras.add(new ThreadJuntadora(vetorDivs.get(i * 2), vetorDivs.get(i * 2 + 1)));
+                    juntadoras.add(new ThreadJuntadora(vetorDivs.get(i  2), vetorDivs.get(i  2 + 1)));
                     juntadoras.get(i).start();
                 }
             } catch (Exception e) {
@@ -238,7 +238,7 @@ public class Main {
             }
 
         }
-        System.out.printf("Memória estimada: %.2f MB%n", maiorTamanhoSucesso * 1.0 / (1024 * 1024));
+        System.out.printf("Memória estimada: %.2f MB%n", maiorTamanhoSucesso  1.0 / (1024  1024));
         return maiorTamanhoSucesso;
     }
 
