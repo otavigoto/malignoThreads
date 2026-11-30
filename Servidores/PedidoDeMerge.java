@@ -2,7 +2,6 @@ package Servidores;
 
 public class PedidoDeMerge extends Comunicado
 {
-    private static final long serialVersionUID = 1L;
     private byte[] vetor;
 
     public PedidoDeMerge(byte[] vetor) throws Exception

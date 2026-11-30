@@ -2,7 +2,6 @@ package Servidores;
 
 public class PedidoDeOrdenacao extends Comunicado
 {
-    private static final long serialVersionUID = 1L;
     private byte[] vetor;
 
     public PedidoDeOrdenacao(byte[] vetor) throws Exception
